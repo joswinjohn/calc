@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Calc: graphing calculator</title>
+  <meta name="description" content="Graph functions, plot data, add sliders and look up physical constants." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%230e2a47'/><path d='M4 16h24M16 4v24' stroke='%234f7ea8' stroke-width='1.5'/><path d='M7 6c4 26 14 26 18 0' fill='none' stroke='%23ffb454' stroke-width='3' stroke-linecap='round'/></svg>" />
+  <script>
+    // Set the theme before first paint.
+    (() => { let t; try { t = localStorage.getItem('calc:theme'); } catch {} document.documentElement.dataset.theme = t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); })();
+  </script>
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -5,6 +5,7 @@ A 2D graphing calculator for the browser, in the style of Desmos. Everything run
     npm install
     npm run dev      # development server
     npm run build    # static site in dist/
+    npm run deploy   # build, then publish to Cloudflare Workers (needs `cf auth login`)
     npm test         # unit tests
     node e2e/smoke.mjs http://localhost:5173/   # browser tests; needs Chrome and a running server
 

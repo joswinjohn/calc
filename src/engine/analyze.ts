@@ -1,12 +1,13 @@
 /** Works out what every line in the list means: definitions, sliders, values, graphs, errors. */
-import { MathError, freeNames, functionHead, parseRow, parseStatement, substitute, type Ast, type Statement } from '../math/ast';
-import { Env, type Locals, type Value } from '../math/compile';
+import { MathError, freeNames, functionHead, num, parseRow, parseStatement, substitute, type Ast, type Statement } from '../math/ast';
+import { Env, NeedsComplex, type Locals, type Value } from '../math/compile';
 import { idName, parseLatex } from '../math/nodes';
+import { toCx, toReal, type C } from '../math/complex';
 import type { Pt } from '../math/runtime';
 import { fit } from './regression';
 import type { DragAxis, ExprItem, Item, Plot, Result, Settings, TableItem } from './types';
 
-const RESERVED = new Set(['x', 'y', 'r', 'theta', 'e', 'pi', 'infty', 'tau']);
+const RESERVED = new Set(['x', 'y', 'r', 'theta', 'euler', 'pi', 'infty']);
 const MAX_CURVES = 100;
 
 const literal = (a: Ast): number | null =>
@@ -14,7 +15,8 @@ const literal = (a: Ast): number | null =>
 
 export function analyze(items: Item[], settings: Settings): { results: Map<string, Result>; env: Env } {
   const env = new Env();
-  env.deg = settings.degrees;
+  env.complex = settings.complex;
+  env.deg = settings.degrees && !settings.complex;
   const results = new Map<string, Result>();
   const exprs = items.filter((i): i is ExprItem => i.type === 'expr' && i.latex.trim() !== '');
   const tables = items.filter((i): i is TableItem => i.type === 'table');
@@ -46,7 +48,7 @@ export function analyze(items: Item[], settings: Settings): { results: Map<strin
       const st = parseStatement(it.latex, isFn);
       stmts.set(it.id, st);
       const [lhs, rhs] = st.sides;
-      if (st.ops.length === 1 && st.ops[0] === '=' && lhs.k === 'var' && !RESERVED.has(lhs.n)) {
+      if (st.ops.length === 1 && st.ops[0] === '=' && lhs.k === 'var' && !RESERVED.has(lhs.n) && !(env.complex && lhs.n === 'i')) {
         define(lhs.n, { k: 'var', ast: rhs });
         owner.set(it.id, lhs.n);
       }
@@ -76,6 +78,7 @@ export function analyze(items: Item[], settings: Settings): { results: Map<strin
   return { results, env };
 
   function fail(e: unknown): Result {
+    if (e instanceof NeedsComplex) return { plots: [], error: e.message, wantsComplex: true };
     if (e instanceof MathError) return { plots: [], error: e.message };
     if (e instanceof RangeError) return { plots: [], error: 'This expression is nested too deeply to evaluate.' };
     console.error(e);
@@ -89,8 +92,9 @@ export function analyze(items: Item[], settings: Settings): { results: Map<strin
     // Each unknown is a plain number while fitting, so it shadows its own pending definition.
     const locals: Locals = Object.fromEntries(names.map((n) => [n, 'num']));
     const m = env.compile(rhs, locals);
-    if (m.ty !== 'nums' && m.ty !== 'num') throw new MathError('The right side of a regression should use a list, like x_1.');
-    const model = (p: number[]) => { const v = m.fn(...p); return m.ty === 'num' ? ys.v.map(() => v) : v; };
+    const one = m.ty === 'num' || m.ty === 'cx', cplx = m.ty === 'cx' || m.ty === 'cxs';
+    if (!one && m.ty !== 'nums' && m.ty !== 'cxs') throw new MathError('The right side of a regression should use a list, like x_1.');
+    const model = (p: number[]) => { let v = m.fn(...p); if (cplx) v = one ? toReal(v) : v.map(toReal); return one ? ys.v.map(() => v) : v; };
     const n = Math.min(ys.v.length, model(names.map(() => 1)).length);
     const out = fit(model, ys.v.slice(0, n), names.length);
     if (!out) throw new MathError("Couldn't find a fit for this data.");
@@ -107,7 +111,7 @@ export function analyze(items: Item[], settings: Settings): { results: Map<strin
 
   function describe(it: ExprItem): Result {
     try { return describeInner(it); } catch (e) {
-      if (e instanceof Missing) return { plots: [], error: e.message, missing: e.names };
+      if (e instanceof Missing) return { plots: [], error: e.message, missing: e.names, wantsComplex: !env.complex && e.names.includes('i') };
       throw e;
     }
   }
@@ -141,11 +145,12 @@ export function analyze(items: Item[], settings: Settings): { results: Map<strin
       if (n !== null) return { plots: [], slider: it.constant ? undefined : { name: own!, value: n }, value: it.constant && { ty: 'num', v: n } };
       const free = check([def.ast], ['x', 'y', 't']);
       if (free.size) { if (free.size === 1 && free.has('x')) return { plots: curves(def.ast, 'x', 'y') }; return { plots: [] }; }
-      const value = env.constant(own!);
+      const value = written(env.constant(own!), def.ast);
       return { value, plots: shapes(value, def.ast) };
     }
 
     const { sides, ops } = st;
+    if (env.complex && ops[0] === '=' && sides[0].k === 'var' && sides[0].n === 'i') throw new MathError("In complex mode 'i' is the imaginary unit, so it can't be redefined.");
     if (!ops.length) return bare(it, sides[0]);
     if (ops.some((o) => o === '!=')) throw new MathError("≠ can only be used inside a condition, like {x≠0}.");
     const [lhs, rhs] = sides;
@@ -158,8 +163,8 @@ export function analyze(items: Item[], settings: Settings): { results: Map<strin
         if (a.n === 'x' && !free.has('x')) { check([b], ['y']); return { plots: curves(b, 'y', 'x') }; }
         if (a.n === 'r' && !free.has('r')) {
           check([b], ['theta']);
-          const [lo, hi] = domain(it, 0, settings.degrees ? 2160 : 12 * Math.PI);
-          const k = settings.degrees ? Math.PI / 180 : 1;
+          const [lo, hi] = domain(it, 0, env.deg ? 2160 : 12 * Math.PI);
+          const k = env.deg ? Math.PI / 180 : 1;
           return { domain: 'theta', plots: each(b, ['theta'], 'num').map((f) => ({ k: 'polar', f: (t: number) => f(t / k), lo: lo * k, hi: hi * k })) };
         }
       }
@@ -190,14 +195,14 @@ export function analyze(items: Item[], settings: Settings): { results: Map<strin
   function bare(it: ExprItem, a: Ast): Result {
     const free = check([a], ['x', 't']);
     if (!free.size) {
-      const value = env.evaluate(a);
+      const value = written(env.evaluate(a), a);
       return { value, plots: shapes(value, a) };
     }
     if (free.has('t')) {
       const [lo, hi] = domain(it, 0, 1);
       if (free.has('x')) throw new Missing(['t'], ['t']);
       const { ty } = env.compile(a, { t: 'num' });
-      if (ty !== 'pt' && ty !== 'pts') throw new Missing(['t'], ['t']);
+      if (ty !== 'pt' && ty !== 'pts' && ty !== 'cx' && ty !== 'cxs') throw new Missing(['t'], ['t']);
       return { domain: 't', plots: each(a, ['t'], 'pt').map((f) => ({ k: 'param', f: f as unknown as (t: number) => Pt, lo, hi })) };
     }
     return { plots: curves(a, 'x', 'y') };
@@ -220,6 +225,13 @@ export function analyze(items: Item[], settings: Settings): { results: Map<strin
   /** One plain function per curve; a list-valued expression gives a family. */
   function each(a: Ast, vars: string[], want: 'num' | 'pt'): ((...v: number[]) => number)[] {
     const { fn, ty } = env.compile(a, Object.fromEntries(vars.map((v) => [v, 'num'])));
+    if (ty === 'cx' || ty === 'cxs') {
+      // Real graphs show the stretches where the value is real; parametric curves trace the complex plane.
+      const as = (want === 'num' ? toReal : (z: C) => { const { re, im } = toCx(z); return { x: re, y: im }; }) as (z: C) => number;
+      if (ty === 'cx') return [(...v) => as(fn(...v))];
+      const n = Math.min(fn(...vars.map(() => 1)).length, MAX_CURVES);
+      return Array.from({ length: n }, (_, i) => (...v: number[]) => as(fn(...v)[i]));
+    }
     if (ty === want) return [fn];
     if (ty === (want === 'num' ? 'nums' : 'pts')) {
       const n = Math.min(fn(...vars.map(() => 1)).length, MAX_CURVES);
@@ -228,16 +240,32 @@ export function analyze(items: Item[], settings: Settings): { results: Map<strin
     throw new MathError(want === 'num' ? "Points can't be graphed this way. Try writing just the point, like (1,2)." : 'Parametric curves are written as points, like (cos(t),sin(t)).');
   }
 
+  /** Real and imaginary parts of something written as a+bi (b may be a name) or a-2i. */
+  function complexParts(a: Ast): [Ast, Ast] | null {
+    if (!env.complex || a.k !== 'bin' || (a.op !== '+' && a.op !== '-')) return null;
+    const unit = (x: Ast) => x.k === 'var' && x.n === 'i';
+    const b = unit(a.b) ? num(1) : a.b.k === 'bin' && a.b.op === '*' && unit(a.b.b) ? a.b.a : null;
+    return b && (a.op === '+' || b.k === 'num') ? [a.a, b] : null;
+  }
+  /** Something written as a+bi stays a point in the plane even when b is 0. */
+  function written(v: Value, a: Ast): Value { return v.ty === 'num' && complexParts(a) ? { ty: 'cx', v: { re: v.v, im: 0 } } : v; }
+
   function shapes(v: Value, a: Ast): Plot[] {
     if (v.ty === 'poly') return [{ k: 'poly', pts: v.v }];
     if (v.ty === 'pts') return [{ k: 'points', pts: v.v }];
-    if (v.ty !== 'pt') return [];
+    const plane = (z: C) => { const { re, im } = toCx(z); return { x: re, y: im, complex: true }; };
+    if (v.ty === 'cxs') return [{ k: 'points', pts: v.v.map(plane) }];
+    if (v.ty !== 'pt' && v.ty !== 'cx') return [];
     const axis = (c: Ast): DragAxis => {
       if (literal(c) !== null) return 'literal';
       if (c.k !== 'var') return null;
       const d = env.defs.get(c.n);
       return d?.k === 'var' && literal(d.ast) !== null ? { slider: c.n } : null;
     };
+    if (v.ty === 'cx') {
+      const parts = complexParts(a), re = parts && axis(parts[0]), im = parts && axis(parts[1]);
+      return [{ k: 'points', pts: [plane(v.v)], complex: true, drag: re && im ? [re, im] : undefined }];
+    }
     return [{ k: 'points', pts: [v.v], drag: a.k === 'tuple' ? [axis(a.a), axis(a.b)] : undefined }];
   }
 

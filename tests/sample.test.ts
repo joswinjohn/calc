@@ -17,6 +17,14 @@ it('finds intercepts and turning points', () => {
   expect(p).toEqual(expect.arrayContaining([{ x: 2, y: 0 }, { x: -2, y: 0 }, { x: 0, y: -4 }]));
   expect(p).toHaveLength(3);
 });
+it('finds zeros where a curve begins or ends', () => {
+  const at = (f: (x: number) => number) => dedupe(featuresOf(y(f), 2), u, u);
+  expect(at((x) => Math.sqrt(x + 1) / 2)).toEqual([{ x: -1, y: 0 }, { x: 0, y: 0.5 }]);
+  const [p] = at((x) => Math.sqrt(x - Math.SQRT2)); expect(p.y).toBe(0); expect(p.x).toBeCloseTo(Math.SQRT2, 12);
+  expect(at((x) => Math.sqrt(4 - x * x))).toHaveLength(3);
+  expect(at((x) => Math.sqrt(x - 1) + 1)).toEqual([]);
+  expect(at((x) => Math.log(x))).toEqual([{ x: 1, y: 0 }]);
+});
 it('draws a circle as one closed loop', () => {
   const f = (x: number, y: number) => x * x + y * y - 9, l = contour(f, box, 0.08, 0.08, { line: true });
   expect(l).toHaveLength(1);

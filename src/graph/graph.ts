@@ -1,13 +1,14 @@
 /** The graph paper: drawing, panning, zooming, tracing and dragging points. */
 import type { ColorName, ExprItem, Item, Plot, Result, Settings, View } from '../engine/types';
 import type { Pt } from '../math/runtime';
-import { formatNumber } from '../math/format';
+import { formatComplex, formatNumber } from '../math/format';
+import { h, icons } from '../ui/dom';
 import { contour, sampleFunction, sampleParametric, type Box, type Line } from './sample';
 import { dedupe, featuresOf, intersections, type Curve } from './poi';
 
 export interface Palette {
   paper: string; minor: string; major: string; axis: string; text: string; poi: string;
-  chip: string; chipText: string; curves: Record<ColorName, string>;
+  chip: string; chipText: string; chipLine: string; curves: Record<ColorName, string>;
 }
 export interface Scene { items: Item[]; results: Map<string, Result>; settings: Settings; selected: string | null }
 export interface GraphEvents {
@@ -15,11 +16,16 @@ export interface GraphEvents {
   select(id: string | null): void;
   dragPoint(id: string, x: number, y: number): void;
   dragEnd(): void;
+  /** The label of a clicked point was pressed: keep the point as a line of its own. */
+  savePoint(p: Pt): void;
 }
 
-const FONT = "'Instrument Sans Variable', system-ui, sans-serif";
+const FONT = "'Source Sans 3 Variable', system-ui, sans-serif";
+/** The equation font, as --math in style.css. */
+const MATH = "'Symbola Math', 'Times New Roman', 'STIX Two Text', serif";
 interface Drawn { id: string; curve: Curve; color: string }
-interface Dot { id: string; p: Pt; drag: boolean }
+interface Dot { id: string; p: Pt; drag: boolean; /** Both coordinates are plain numbers in the list already. */ typed: boolean }
+interface Pin { p: Pt; el: HTMLButtonElement }
 
 export class Graph {
   view: View = { cx: 0, cy: 0, ux: 0.02, uy: 0.02 };
@@ -31,20 +37,29 @@ export class Graph {
   private drawn: Drawn[] = [];
   private dots: Dot[] = [];
   private pois: Pt[] = [];
-  private pinned: Pt[] = [];
+  private pinned: Pin[] = [];
+  /** The same label without the button, for hovering and tracing. */
+  private tip = h('div.pin.tip', { hidden: true }, h('span'));
+  private pinBox = h('div.pins', {}, this.tip);
+  private exporting = false;
   private hover: Pt | null = null;
   private trace: { p: Pt; color: string } | null = null;
 
   constructor(private canvas: HTMLCanvasElement, private on: GraphEvents) {
     this.ctx = canvas.getContext('2d')!;
+    canvas.after(this.pinBox);
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement!);
     this.resize();
     this.bindPointer();
+    // A canvas doesn't wait for fonts by itself.
+    void document.fonts.load(`16px ${MATH}`).then(() => this.draw(), () => {});
   }
 
   setPalette(p: Palette) { this.palette = p; this.draw(); }
   setScene(s: Scene) {
-    if (s.selected !== this.scene.selected) { this.pinned = []; this.trace = null; }
+    // New results may have moved the points that labels refer to.
+    if (s.selected !== this.scene.selected || s.results !== this.scene.results) this.unpin();
+    if (s.selected !== this.scene.selected) this.trace = null;
     this.scene = s;
     this.draw();
   }
@@ -165,13 +180,14 @@ export class Graph {
         if (p.join) stroke([p.pts.flatMap((q) => [q.x, q.y])]);
         late.push(() => {
           const drag = !!p.drag && (!!p.drag[0] || !!p.drag[1]);
+          const typed = p.drag?.[0] === 'literal' && p.drag[1] === 'literal';
           p.pts.forEach((q) => {
             if (!Number.isFinite(q.x) || !Number.isFinite(q.y)) return;
-            this.dots.push({ id: it.id, p: q, drag });
+            this.dots.push({ id: it.id, p: q, drag, typed });
             const x = this.sx(q.x), y = this.sy(q.y);
             if (drag) { ctx.globalAlpha = 0.25; this.disc(x, y, 11, color); ctx.globalAlpha = 1; }
             this.disc(x, y, 2.4 + (expr?.width ?? 2.5) * 0.9, color);
-            if (expr?.showLabel) this.label(expr.label?.trim() || `(${formatNumber(q.x, 4)}, ${formatNumber(q.y, 4)})`, x + 10, y - 14, color);
+            if (expr?.showLabel) this.label(expr.label?.trim() || (q.complex ? formatComplex({ re: q.x, im: q.y }, 4) : `(${formatNumber(q.x, 4)}, ${formatNumber(q.y, 4)})`), x + 10, y - 14, color);
           });
         });
       }
@@ -189,7 +205,7 @@ export class Graph {
   }
   private label(s: string, x: number, y: number, color: string) {
     const { ctx } = this;
-    ctx.font = `600 14px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    ctx.font = `600 13px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
     ctx.strokeStyle = this.palette.paper; ctx.lineWidth = 4; ctx.strokeText(s, x, y);
     ctx.fillStyle = color; ctx.fillText(s, x, y);
   }
@@ -232,7 +248,7 @@ export class Graph {
       if (ay >= 0 && ay <= h) { ctx.moveTo(0, crisp(ay)); ctx.lineTo(w, crisp(ay)); }
     });
     if (s.numbers) {
-      ctx.font = `13px ${FONT}`; ctx.lineJoin = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = c.paper;
+      ctx.font = `12px ${FONT}`; ctx.lineJoin = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = c.paper;
       const text = (t: string, x: number, y: number, dim: boolean) => { ctx.globalAlpha = dim ? 0.65 : 1; ctx.strokeText(t, x, y); ctx.fillStyle = c.text; ctx.fillText(t, x, y); ctx.globalAlpha = 1; };
       const num = (i: number, step: number) => formatNumber(Number((i * step).toPrecision(10)), 8);
       ctx.textAlign = 'center'; ctx.textBaseline = 'top';
@@ -248,7 +264,7 @@ export class Graph {
       for (let i = Math.ceil(box.y0 / Y.step); i * Y.step <= box.y1; i++) if (i) text(num(i, Y.step), lx, this.sy(i * Y.step), ax < 0 || right);
       if (ax > 14 && ax < w && ay > 0 && ay < h - 14) { ctx.textAlign = 'right'; ctx.textBaseline = 'top'; text('0', ax - 6, ay + 6, false); }
     }
-    ctx.lineWidth = 4; ctx.strokeStyle = c.paper; ctx.fillStyle = c.text; ctx.font = `600 14px ${FONT}`;
+    ctx.lineWidth = 4; ctx.strokeStyle = c.paper; ctx.fillStyle = c.text; ctx.font = `600 13px ${FONT}`;
     if (s.xLabel) { ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; const y = Math.max(24, Math.min(h - 26, ay - 6)); ctx.strokeText(s.xLabel, w - 64, y); ctx.fillText(s.xLabel, w - 64, y); }
     if (s.yLabel) { ctx.save(); ctx.translate(Math.max(24, Math.min(w - 30, ax + 20)), 14); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.strokeText(s.yLabel, 0, 0); ctx.fillText(s.yLabel, 0, 0); ctx.restore(); }
   }
@@ -267,20 +283,74 @@ export class Graph {
     }
     for (const p of this.pois) { this.disc(this.sx(p.x), this.sy(p.y), 5, this.palette.paper); this.disc(this.sx(p.x), this.sy(p.y), 3.8, this.palette.poi); }
     if (this.trace) this.disc(this.sx(this.trace.p.x), this.sy(this.trace.p.y), 5.5, this.trace.color);
-    const tips = [...this.pinned];
-    if (this.trace) tips.push(this.trace.p); else if (this.hover && !tips.includes(this.hover)) tips.push(this.hover);
-    ctx.font = `500 13px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    for (const p of tips) {
-      // Three decimals beyond the screen's own resolution is as much as a trace can mean.
-      const show = (v: number, u: number) => formatNumber(Math.abs(v) < u * 1e-6 ? 0 : v, Math.min(10, Math.max(4, Math.ceil(Math.log10(Math.abs(v) / u + 1)) + 1)));
-      const s = `(${show(p.x, ux)}, ${show(p.y, uy)})`, tw = ctx.measureText(s).width + 16;
-      const x = Math.min(this.w - tw - 6, Math.max(6, this.sx(p.x) + 10)), y = Math.max(6, this.sy(p.y) - 36);
-      ctx.fillStyle = this.palette.chip; ctx.beginPath(); ctx.roundRect(x, y, tw, 26, 5); ctx.fill();
-      ctx.fillStyle = this.palette.chipText; ctx.fillText(s, x + 8, y + 13.5);
-    }
+    this.placePins();
+    if (this.exporting) this.pinned.forEach((q) => this.paintLabel(q.p));
+  }
+  /** Labels are page elements, so a saved image needs them painted in. */
+  private paintLabel(p: Pt) {
+    const { ctx, palette: c } = this, s = this.coords(p);
+    ctx.font = `19px ${MATH}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    const w = ctx.measureText(s).width + 20, { x, y } = this.labelSpot(p, w, 34);
+    ctx.fillStyle = c.chip; ctx.strokeStyle = c.chipLine; ctx.lineWidth = 1; ctx.setLineDash([]);
+    ctx.beginPath(); ctx.roundRect(x, y, w, 34, 6); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = c.chipText; ctx.fillText(s, x + 10, y + 18);
   }
 
-  toBlob(): Promise<Blob | null> { this.render(); return new Promise((r) => this.canvas.toBlob(r)); }
+  /** Three decimals beyond the screen's own resolution is as much as a trace can mean. */
+  private round(v: number, u: number) {
+    return Math.abs(v) < u * 1e-6 ? 0 : Number(v.toPrecision(Math.min(10, Math.max(4, Math.ceil(Math.log10(Math.abs(v) / u + 1)) + 1))));
+  }
+  private coords(p: Pt): string {
+    const { ux, uy } = this.view;
+    return p.complex ? formatComplex({ re: p.x, im: p.y }, 6) : `(${formatNumber(this.round(p.x, ux))}, ${formatNumber(this.round(p.y, uy))})`;
+  }
+
+  // ---- Labels of clicked points ----
+
+  private pinAt = (p: Pt) => this.pinned.find((q) => Math.hypot(this.sx(q.p.x) - this.sx(p.x), this.sy(q.p.y) - this.sy(p.y)) < 1);
+  private unpin(only?: Pin) {
+    for (const q of this.pinned) if (!only || q === only) q.el.remove();
+    this.pinned = only ? this.pinned.filter((q) => q !== only) : [];
+  }
+  private togglePin(p: Pt) {
+    const old = this.pinAt(p);
+    if (old) return this.unpin(old);
+    // Solved coordinates carry a little rounding noise; drop it, but keep real digits the label has no room for.
+    const tidy = (v: number, u: number) => { const r = this.round(v, u); return Math.abs(r - v) < u * 1e-5 ? r : v; };
+    const kept = { ...p, x: tidy(p.x, this.view.ux), y: tidy(p.y, this.view.uy) };
+    const el = h('button.pin', { title: 'Add this point to the list', html: `<span></span>${icons.addPoint}`, onclick: () => this.on.savePoint(kept) }) as HTMLButtonElement;
+    this.pinBox.append(el);
+    this.pinned.push({ p, el });
+    this.placePins();
+  }
+  private placePins() {
+    for (const { p, el } of this.pinned) if (this.placeLabel(el, p)) el.setAttribute('aria-label', `Add point ${this.coords(p)} to the list`);
+    const p = this.trace?.p ?? (this.hover && !this.pinAt(this.hover) ? this.hover : null);
+    if (p) this.placeLabel(this.tip, p); else this.tip.hidden = true;
+  }
+  /** Returns whether the text changed. */
+  private placeLabel(el: HTMLElement, p: Pt): boolean {
+    const x = this.sx(p.x), y = this.sy(p.y), s = this.coords(p), text = el.firstElementChild!, fresh = text.textContent !== s;
+    if (fresh) text.textContent = s;
+    el.hidden = x < 0 || x > this.w || y < 0 || y > this.h;
+    if (!el.hidden) {
+      const at = this.labelSpot(p, el.offsetWidth, el.offsetHeight);
+      el.style.left = `${at.x}px`; el.style.top = `${at.y}px`;
+    }
+    return fresh;
+  }
+  /** Above and right of the point, kept inside the graph. */
+  private labelSpot(p: Pt, w: number, h: number) {
+    const y = this.sy(p.y), top = y - h - 10;
+    return { x: Math.min(this.w - w - 6, Math.max(6, this.sx(p.x) + 8)), y: top < 6 ? y + 12 : top };
+  }
+
+  toBlob(): Promise<Blob | null> {
+    this.exporting = true; this.render(); this.exporting = false;
+    const blob = new Promise<Blob | null>((r) => this.canvas.toBlob(r));
+    this.draw();
+    return blob;
+  }
 
   // ---- Interaction ----
 
@@ -306,7 +376,11 @@ export class Graph {
     return this.nearest(x, y, Infinity, d.id)?.p ?? null;
   }
   private dotAt = (x: number, y: number, r: number) => [...this.dots].reverse().find((d) => Math.hypot(this.sx(d.p.x) - x, this.sy(d.p.y) - y) < r);
-  private poiAt = (x: number, y: number) => this.pois.find((p) => Math.hypot(this.sx(p.x) - x, this.sy(p.y) - y) < 10) ?? null;
+  private poiAt(x: number, y: number, r = 10): Pt | null {
+    let best = r, hit: Pt | null = null;
+    for (const p of this.pois) { const d = Math.hypot(this.sx(p.x) - x, this.sy(p.y) - y); if (d < best) { best = d; hit = p; } }
+    return hit;
+  }
 
   private bindPointer() {
     const el = this.canvas;
@@ -330,7 +404,7 @@ export class Graph {
       const reach = e.pointerType === 'mouse' ? 8 : 18;
       const dot = this.dotAt(p.x, p.y, reach + 4);
       if (dot?.drag) { mode = { k: 'dot', dot }; el.style.cursor = 'grabbing'; return; }
-      if (this.poiAt(p.x, p.y)) { mode = { k: 'pan' }; return; }
+      if (this.poiAt(p.x, p.y, reach + 2)) { mode = { k: 'pan' }; return; }
       const hit = this.nearest(p.x, p.y, reach);
       if (hit) {
         this.on.select(hit.d.id);
@@ -354,7 +428,8 @@ export class Graph {
         if (h !== this.hover) { this.hover = h; this.draw(); }
         return;
       }
-      if (Math.hypot(p.x - last.x, p.y - last.y) < 0.01) return;
+      // A click is allowed to wobble a little before it counts as a drag.
+      if (Math.hypot(p.x - last.x, p.y - last.y) < (moved || mode.k === 'pinch' ? 0.01 : e.pointerType === 'mouse' ? 3 : 6)) return;
       moved = true;
       if (mode.k === 'pinch') {
         const other = [...pts].find(([id]) => id !== e.pointerId)?.[1];
@@ -379,12 +454,19 @@ export class Graph {
 
     const up = (e: PointerEvent) => {
       if (!pts.delete(e.pointerId)) return;
-      const p = at(e);
-      if (mode?.k === 'dot') { this.on.dragEnd(); if (!moved) this.on.select(mode.dot.id); }
-      if (mode?.k === 'pan' && !moved) {
-        const poi = this.poiAt(p.x, p.y);
-        if (poi) this.pinned = this.pinned.includes(poi) ? this.pinned.filter((q) => q !== poi) : [...this.pinned, poi];
-        else { this.pinned = []; const dot = this.dotAt(p.x, p.y, 12); this.on.select(dot?.id ?? null); }
+      const p = at(e), reach = e.pointerType === 'mouse' ? 10 : 20, click = !moved && e.type === 'pointerup';
+      if (mode?.k === 'dot') {
+        this.on.dragEnd();
+        if (click) { this.on.select(mode.dot.id); if (!mode.dot.typed) this.togglePin(mode.dot.p); }
+      }
+      if ((mode?.k === 'pan' || mode?.k === 'trace') && click) {
+        // Pressing a curve may only just have selected it, so make sure its points are known.
+        if (mode.k === 'trace') this.render();
+        // A point with its own line wins over a curve passing through it.
+        const dot = this.dotAt(p.x, p.y, reach), poi = dot ? null : this.poiAt(p.x, p.y, reach);
+        if (dot) { this.on.select(dot.id); if (!dot.typed) this.togglePin(dot.p); }
+        else if (poi) this.togglePin(poi);
+        else if (mode.k === 'pan') { this.unpin(); this.on.select(null); }
       }
       this.trace = null;
       mode = pts.size === 1 ? { k: 'pan' } : null;
@@ -394,11 +476,12 @@ export class Graph {
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
     el.addEventListener('pointerleave', () => { if (this.hover) { this.hover = null; this.draw(); } });
-    el.addEventListener('wheel', (e) => {
+    const wheel = (e: WheelEvent) => {
       e.preventDefault();
       const p = at(e), k = Math.exp(Math.max(-60, Math.min(60, e.deltaY * (e.deltaMode ? 20 : 1))) * (e.ctrlKey ? 0.01 : 0.0025));
       this.zoomAt(p.x, p.y, k);
-    }, { passive: false });
+    };
+    for (const t of [el, this.pinBox]) t.addEventListener('wheel', wheel, { passive: false });
   }
 
   private pan(dx: number, dy: number) { const v = this.view; this.setView({ ...v, cx: v.cx - dx * v.ux, cy: v.cy + dy * v.uy }); }

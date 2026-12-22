@@ -17,6 +17,7 @@ export interface Host {
   replace(id: string, items: Item[]): void;
   move(id: string, by: -1 | 1): void;
   addSliders(id: string, names: string[]): void;
+  enableComplex(): void;
   startDrag(id: string, e: PointerEvent): void;
 }
 
@@ -146,8 +147,8 @@ export class ExprRow implements RowView {
       return;
     }
     const { item } = this;
-    const point = r?.plots.length === 1 && r.plots[0].k === 'points' && r.value?.ty === 'pt';
-    const kind = r?.missing?.length ? 'missing' : r?.error ? 'error' : r?.slider ? 'slider:' + r.slider.name : r?.fit ? 'fit' : item.constant ? 'constant' : r?.domain ? 'domain:' + r.domain : point ? 'point' : r?.value ? 'value' : '';
+    const point = r?.plots.length === 1 && r.plots[0].k === 'points' && (r.value?.ty === 'pt' || r.value?.ty === 'cx');
+    const kind = r?.missing?.length ? 'missing' : r?.wantsComplex ? 'complex' : r?.error ? 'error' : r?.slider ? 'slider:' + r.slider.name : r?.fit ? 'fit' : item.constant ? 'constant' : r?.domain ? 'domain:' + r.domain : point ? 'point' : r?.value ? 'value' : '';
     if (kind.startsWith('slider') && kind === this.kind) { this.slide!.value(); return; }
     if ((kind.startsWith('domain') || kind === 'point') && kind === this.kind) { if (point) this.extra.querySelector('output')!.textContent = formatValue(r!.value!); return; }
     if (this.raf) this.stop();
@@ -164,9 +165,11 @@ export class ExprRow implements RowView {
         const add = h('p.missing', {}, 'Add slider:');
         for (const m of r.missing) add.append(h('button.chip', { onclick: () => host.addSliders(item.id, [m]) }, staticMath(nameHtml(nameLatex(m)))));
         if (r.missing.length > 1) add.append(h('button.chip', { onclick: () => host.addSliders(item.id, r.missing!) }, 'all'));
+        if (r.missing.includes('e')) add.append(h('span', {}, 'For Euler’s number, type “euler”.'));
         // Until typing pauses, offer sliders without calling it an error.
         out[0] = add;
       }
+      if (r.wantsComplex) (r.missing?.length ? (out[0] as HTMLElement) : out[out.push(h('p.missing')) - 1] as HTMLElement).append(h('button.chip', { onclick: () => host.enableComplex() }, 'Turn on complex mode'));
       return out;
     }
     if (r.slider) return [this.slider()];
@@ -296,7 +299,7 @@ export class TableRow implements RowView {
   private build() {
     const { item, host } = this, n = this.rows;
     this.grid.replaceChildren();
-    this.grid.style.gridTemplateColumns = `repeat(${item.cols.length}, minmax(76px, 1fr)) 32px`;
+    this.grid.style.gridTemplateColumns = `repeat(${item.cols.length}, minmax(68px, 1fr)) 29px`;
     this.dots = [];
     this.heads = item.cols.map((c, j) => {
       const cell = h('div.th');

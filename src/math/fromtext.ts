@@ -1,5 +1,5 @@
 /** Plain text -> LaTeX, e.g. sqrt(x+1)/2 -> \frac{\sqrt{x+1}}{2} */
-import { ALIASES, FUNCTIONS, GREEK, SPECIAL, fnTex, splitLetters } from './names';
+import { ALIASES, EULER, EULER_TEX, FUNCTIONS, GREEK, SPECIAL, fnTex, splitLetters } from './names';
 
 interface Tok { t: 'num' | 'word' | 'sub' | 'op' | 'end'; v: string }
 /** `inner` is set when the factor is just a parenthesised group, so a/(b+c) can drop the parentheses. */
@@ -9,7 +9,7 @@ const SUPERS = '⁰¹²³⁴⁵⁶⁷⁸⁹', SUBS = '₀₁₂₃₄₅₆₇�
 const GREEK_CHARS: Record<string, string> = {
   α: 'alpha', β: 'beta', γ: 'gamma', δ: 'delta', ε: 'epsilon', η: 'eta', θ: 'theta', κ: 'kappa', λ: 'lambda',
   μ: 'mu', ν: 'nu', ξ: 'xi', π: 'pi', ρ: 'rho', σ: 'sigma', τ: 'tau', φ: 'phi', χ: 'chi', ψ: 'psi', ω: 'omega',
-  Δ: 'Delta', Σ: 'Sigma', Ω: 'Omega', ħ: 'hbar', '∞': 'infty', '∑': 'sum', '∏': 'prod', '∫': 'int',
+  Δ: 'Delta', Σ: 'Sigma', Ω: 'Omega', ħ: 'hbar', '∞': 'infty', ℯ: 'euler', '∑': 'sum', '∏': 'prod', '∫': 'int',
 };
 const OP_TEX: Record<string, string> = {
   '*': '\\cdot ', '<=': '\\le ', '>=': '\\ge ', '!=': '\\ne ', '~': '\\sim ', '==': '=',
@@ -26,7 +26,7 @@ function normalize(s: string): string {
 
 function tokenize(text: string): Tok[] {
   const out: Tok[] = [];
-  const re = /(\d+\.?\d*(?!\.\.)|\.\d+)(?:[eE]([+-]?\d+)(?![\d.a-zA-Z]))?|([a-zA-Z]+)|_([a-zA-Z0-9]+)|(\.\.\.|<=|>=|!=|==|->|[^\s])/gu;
+  const re = /(\d+\.?\d*(?!\.\.)|\.\d+)(?:[eE]([+-]?\d+)(?![\d.]))?|([a-zA-Z]+)|_([a-zA-Z0-9]+)|(\.\.\.|<=|>=|!=|==|->|[^\s])/gu;
   // "1...5" is a range: keep its dots away from the number.
   for (const m of normalize(text).replace(/(\d)\.\.\./g, '$1 ...').matchAll(re)) {
     if (m[1] !== undefined) {
@@ -172,6 +172,7 @@ export function textToLatex(text: string): string {
       p += 3;
       return { tex: `\\frac{d}{d${GREEK.has(v) ? '\\' + v : v}${sub()}}` };
     }
+    if (w === EULER) return { tex: EULER_TEX };
     if (SPECIAL.has(w)) return { tex: special(w) };
     if (FUNCTIONS.has(w)) return { tex: fnCall(w, tight) };
     return { tex: (GREEK.has(w) ? `\\${w} ` : w) + sub() + callOf(w) };

@@ -40,7 +40,7 @@ export function functionHead(row: Row): { name: string; params: string[]; body: 
   const [f, g, eq] = row;
   if (f?.t !== 'id' || g?.t !== 'grp' || g.o !== '(' || eq?.t !== 'op' || eq.v !== '=') return null;
   const name = idName(f);
-  if (['x', 'y', 'e', 'pi', 'r', 'theta'].includes(name)) return null;
+  if (['x', 'y', 'euler', 'pi', 'r', 'theta'].includes(name)) return null;
   const params: string[] = [];
   for (const part of split(g.b, ',')) {
     if (part.length !== 1 || part[0].t !== 'id') return null;

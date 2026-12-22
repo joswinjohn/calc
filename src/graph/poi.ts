@@ -60,6 +60,14 @@ export function featuresOf(c: Curve, unit: number): Pt[] {
       }
     }
   }
+  // sqrt(x+1) reaches zero where it begins, without ever crossing the axis.
+  for (const l of c.lines) for (const [end, out1] of [[l[I], -1], [l[l.length - 2 + I], 1]]) {
+    let good = end, bad = end + out1 * 1e-3 * unit;
+    if (!Number.isFinite(f(good)) || !Number.isNaN(f(bad))) continue;
+    for (let i = 0; i < 60; i++) { const m = (good + bad) / 2; if (Number.isFinite(f(m))) good = m; else bad = m; }
+    const u = snap(good, unit, (r) => Math.abs(f(r)) < 1e-12);
+    if (Math.abs(f(u)) < 1e-6 * unit) out.push(plot.k === 'y' ? { x: u, y: 0 } : { x: 0, y: u });
+  }
   if (c.lines.some((l) => l[I] <= 0 && l[l.length - 2 + I] >= 0)) add(0);
   return out;
 }

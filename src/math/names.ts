@@ -9,12 +9,12 @@ export const FUNCTIONS = new Set(
   arcsin arccos arctan arcsec arccsc arccot arcsinh arccosh arctanh arcsech arccsch arccoth
   ln log exp floor ceil round sign abs mod gcd lcm min max nCr nPr
   total mean median stdev stdevp var varp length count join sort unique quantile
-  corr cov distance midpoint polygon for with`),
+  corr cov distance midpoint polygon real imag conj arg for with`),
 );
 
 /** Names TeX already has commands for; the rest need \operatorname{}. */
 const TEX_NATIVE = new Set(
-  words(`sin cos tan sec csc cot sinh cosh tanh coth arcsin arccos arctan ln log exp min max gcd`),
+  words(`sin cos tan sec csc cot sinh cosh tanh coth arcsin arccos arctan ln log exp min max gcd arg`),
 );
 
 export const fnTex = (name: string) =>
@@ -24,6 +24,9 @@ export const GREEK = new Set(
   words(`alpha beta gamma delta epsilon varepsilon zeta eta theta iota kappa lambda mu nu xi rho sigma
   tau upsilon phi varphi chi psi omega pi Gamma Delta Theta Lambda Xi Pi Sigma Phi Psi Omega hbar infty`),
 );
+
+/** Euler's number is written as a bold e, so a plain e stays free to use as a variable. */
+export const EULER = 'euler', EULER_TEX = '\\mathbf{e}';
 
 /** Alternative spellings accepted in pasted text. */
 export const ALIASES: Record<string, string> = {
@@ -35,7 +38,7 @@ export const ALIASES: Record<string, string> = {
 /** Words with their own typeset form in pasted text. */
 export const SPECIAL = new Set(words(`sqrt cbrt nthroot root sum prod product int integral`));
 
-const ALL_WORDS = [...FUNCTIONS, ...GREEK, ...Object.keys(ALIASES), ...SPECIAL].sort(
+const ALL_WORDS = [EULER, ...FUNCTIONS, ...GREEK, ...Object.keys(ALIASES), ...SPECIAL].sort(
   (a, b) => b.length - a.length,
 );
 

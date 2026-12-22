@@ -15,7 +15,7 @@ describe('values', () => {
   it.each<[string[], number]>([
     [['2+3*4^2'], 50], [['-2^2'], -4], [['2^3^2'], 512], [['8/4/2'], 1], [['sqrt(16)/2'], 2], [['5!'], 120], [['log_2(8)'], 3], [['log(1000)'], 3],
     [['sin(pi/2)^2'], 1], [['sin^2(pi/2)'], 1], [['arcsin(1)'], Math.PI / 2], [['sum(n^2,n,1,10)'], 385], [['prod(n,n,1,5)'], 120],
-    [['int(x^2,x,0,3)'], 9], [['int(e^(-x^2),x,-infinity,infinity)'], Math.sqrt(Math.PI)], [['int(1/sqrt(x),x,0,1)'], 2],
+    [['int(x^2,x,0,3)'], 9], [['int(euler^(-x^2),x,-infinity,infinity)'], Math.sqrt(Math.PI)], [['int(1/sqrt(x),x,0,1)'], 2],
     [['mean([1,2,3,6])'], 3], [['total([1...100])'], 5050], [['length([0,0.5...3])'], 7], [['nCr(5,2)'], 10], [['mod(-1,5)'], 4],
     [['a=3', 'b=2a', 'b+1'], 7], [['f(x)=x^2', 'f(3)+1'], 10], [['f(x)=x^3', "f'(2)"], 12], [['f(x)=x^3', "f''(2)"], 12], [['a=2', 'a(3+1)'], 8],
     [['f(x,y)=x*y', 'f(3,4)'], 12], [['f(x)=x^2', 'g(x)=f(x+1)', 'g(2)'], 9], [['L=[3,1,2]', 'L[2]'], 1], [['L=[3,1,2]', 'total(L[L>1])'], 5],
@@ -25,6 +25,15 @@ describe('values', () => {
   ])('%j = %d', (l, v) => expect(val(...l)).toBeCloseTo(v, 7));
   it('spreads over lists', () => expect(val('[1,2,3]^2+1')).toEqual([2, 5, 10]));
   it('uses degrees', () => { const r = run(['sin(30)'], { ...S, degrees: true }); expect(r.value!.v).toBeCloseTo(0.5); });
+});
+
+describe('names', () => {
+  it('keeps only pi and euler as constants', () => {
+    expect(val('euler')).toBe(Math.E); expect(val('pi')).toBe(Math.PI); expect(val('ln(euler^2)')).toBe(2);
+    expect(run(['e+1']).missing).toEqual(['e']); expect(run(['tau+1']).missing).toEqual(['tau']);
+    expect(val('e=5', 'tau=2', 'e*tau')).toBe(10); expect(val('e(x)=x^2', 'e(3)')).toBe(9);
+    expect(val('f(x)=euler^(2x)', "f'(0)")).toBe(2);
+  });
 });
 
 describe('graphs', () => {

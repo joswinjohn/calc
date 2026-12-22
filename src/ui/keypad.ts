@@ -9,13 +9,15 @@ const MAIN: Key[] = [
   ['x', 'x'], ['y', 'y'], ['a^2', (f) => { f.cmd('^'); f.type('2'); f.key('Right'); }, '', 'Square'], ['a^b', (f) => f.cmd('^'), '', 'Power'], ['7', '7', 'n'], ['8', '8', 'n'], ['9', '9', 'n'], ['\\div', (f) => f.type('/'), 'o', 'Divide'],
   ['(', '('], [')', ')'], ['<', '<'], ['>', '>'], ['4', '4', 'n'], ['5', '5', 'n'], ['6', '6', 'n'], ['\\times', '*', 'o', 'Multiply'],
   ['|a|', w('\\left|\\right|', 1), '', 'Absolute value'], [',', ','], ['\\le', w('\\le ')], ['\\ge', w('\\ge ')], ['1', '1', 'n'], ['2', '2', 'n'], ['3', '3', 'n'], ['-', '-', 'o', 'Subtract'],
-  ['\\sqrt{\\ }', (f) => f.cmd('\\sqrt'), '', 'Square root'], ['\\pi', w('\\pi ')], ['\\theta', w('\\theta ')], ['e', 'e'], ['0', '0', 'n'], ['.', '.', 'n', 'Decimal point'], ['=', '=', 'n'], ['+', '+', 'o', 'Add'],
+  ['\\sqrt{\\ }', (f) => f.cmd('\\sqrt'), '', 'Square root'], ['\\pi', w('\\pi ')], ['\\theta', w('\\theta ')], ['\\mathbf{e}', w('\\mathbf{e}'), '', "Euler's number"], ['0', '0', 'n'], ['.', '.', 'n', 'Decimal point'], ['=', '=', 'n'], ['+', '+', 'o', 'Add'],
 ];
 const FUNCS: Key[] = [
   ...['sin', 'cos', 'tan', 'arcsin', 'arccos', 'arctan', 'ln', 'log'].map(call),
   ['\\sqrt[n]{\\ }', w('\\sqrt[]{}', 1), '', 'nth root'], ['\\frac{d}{dx}', w('\\frac{d}{dx}'), '', 'Derivative'], ['\\int', (f) => f.cmd('\\int'), '', 'Integral'], ['\\sum', (f) => f.cmd('\\sum'), '', 'Sum'],
   ['a_n', (f) => f.cmd('_'), '', 'Subscript'], ['\\left[a\\right]', w('\\left[\\right]', 1), '', 'List'], ['\\left\\{a\\right\\}', w('\\left\\{\\right\\}', 1), '', 'Condition or piecewise'], ['n!', '!', '', 'Factorial'],
   ...['mean', 'median', 'stdev', 'total', 'min', 'max', 'floor', 'round'].map(call),
+  // Shown in complex mode only.
+  ['i', 'i', 'cx', 'Imaginary unit'], ...['real', 'imag', 'conj', 'arg'].map((n): Key => { const [l, a] = call(n); return [l, a, 'word.cx']; }),
 ];
 
 export function keypad(ensure: () => void): HTMLElement {

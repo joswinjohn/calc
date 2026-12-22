@@ -17,7 +17,7 @@ export function h<K extends string>(spec: K, props: Props = {}, ...kids: Child[]
   return el;
 }
 
-const svg = (body: string, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const svg = (body: string, size = 20) => `<svg width="${size * 0.9}" height="${size * 0.9}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 export const icons = {
   plus: svg('<path d="M10 4v12M4 10h12"/>'), minus: svg('<path d="M4 10h12"/>'), close: svg('<path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/>', 16),
   undo: svg('<path d="M7 5L3.5 8.5 7 12"/><path d="M4 8.5h8a4 4 0 010 8H8"/>'), redo: svg('<path d="M13 5l3.5 3.5L13 12"/><path d="M16 8.5H8a4 4 0 000 8h4"/>'),
@@ -29,6 +29,7 @@ export const icons = {
   warn: svg('<path d="M10 3.8l7 12.4H3z"/><path d="M10 8.6v3.6M10 14.2v.1"/>'), left: svg('<path d="M11 5l-5 5 5 5M16 5l-5 5 5 5"/>'), right: svg('<path d="M9 5l5 5-5 5M4 5l5 5-5 5"/>'),
   style: svg('<path d="M4 16l1-3.6L13.2 4.2a1.6 1.6 0 012.4 2.4L7.5 14.9z"/>', 16), search: svg('<circle cx="9" cy="9" r="5"/><path d="M13 13l3.5 3.5"/>', 18),
   keypad: svg('<rect x="2.5" y="5" width="15" height="10" rx="1.5"/><path d="M5.5 8h0M8.5 8h0M11.5 8h0M14.5 8h0M6.5 12h7"/>'),
+  addPoint: svg('<path d="M10 4H4.5v12h11v-5.5M7.5 13h5M16 4l-6 6M10 6v4h4"/>', 18),
   note: svg('<path d="M5 4h10v12H5zM8 8h4M8 11h4"/>'), table: svg('<path d="M3.5 5h13v10h-13zM3.5 8.5h13M10 5v10"/>'), fx: svg('<path d="M3 13.5c2 0 2-8 5-8M4 9h4M11 9l5 6M16 9l-5 6"/>'),
 };
 

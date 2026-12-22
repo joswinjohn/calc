@@ -1,7 +1,7 @@
 /** Wraps a MathQuill field with this app's clipboard behaviour: text by default, TeX on request. */
 import './jquery';
 import '@edtr-io/mathquill/build/mathquill.js';
-import { FUNCTIONS } from '../math/names';
+import { EULER, EULER_TEX, FUNCTIONS } from '../math/names';
 import { stripTexDelimiters, textToLatex } from '../math/fromtext';
 import { latexToText } from '../math/totext';
 import { menu, mod, toast } from './dom';
@@ -18,6 +18,10 @@ MQ.config({
   autoCommands: 'alpha beta gamma delta epsilon theta lambda mu sigma phi omega tau rho hbar pi Delta Omega sqrt nthroot sum prod int infinity infty',
   autoOperatorNames: [...FUNCTIONS].join(' '),
 });
+
+// Euler's number is a single bold e; it is stored and copied as \mathbf{e}.
+MQ.registerEmbed(EULER, () => ({ htmlString: '<span class="euler">e</span>', text: () => EULER, latex: () => EULER_TEX }));
+const toField = (latex: string) => latex.replaceAll(EULER_TEX, `\\embed{${EULER}}`);
 
 /** Commands that carry styling or raw markup have no place in an equation. */
 export const cleanLatex = (s: string) =>
@@ -76,7 +80,8 @@ export class MathField {
     ctrl.typedText = (ch: string) => {
       const { cursor } = ctrl, block = cursor.parent;
       if (!/[a-z0-9]/i.test(ch) && block?.parent?.sub === block && cursor[MQ.L] && !cursor[MQ.R] && !cursor.selection) cursor.insRightOf(block.parent);
-      return typed.call(ctrl, ch);
+      typed.call(ctrl, ch);
+      if (ch === 'r') this.correctEuler();
     };
     this.latex = latex;
     const ta = this.textarea;
@@ -104,14 +109,14 @@ export class MathField {
   private get textarea() { return this.el.querySelector('textarea')!; }
   get latex(): string { return this.mq.latex(); }
   /** Setting never fires `edit`. */
-  set latex(v: string) { const q = this.quiet; this.quiet = true; this.mq.latex(cleanLatex(v)); this.quiet = q; }
+  set latex(v: string) { const q = this.quiet; this.quiet = true; this.mq.latex(toField(cleanLatex(v))); this.quiet = q; }
   get selection(): string { return this.mq.__controller.cursor.selection?.join('latex') ?? ''; }
 
   focus(end?: 'start' | 'end') { this.mq.focus(); if (end) end === 'start' ? this.mq.moveToLeftEnd() : this.mq.moveToRightEnd(); }
   blur() { this.mq.blur(); }
   /** Resize brackets and roots; needed once the field is on the page. */
   reflow() { const q = this.quiet; this.quiet = true; this.mq.reflow(); this.quiet = q; }
-  write(latex: string) { this.mq.write(cleanLatex(latex)); }
+  write(latex: string) { this.mq.write(toField(cleanLatex(latex))); }
   cmd(c: string) { this.mq.cmd(c); }
   type(t: string) { this.mq.typedText(t); }
   key(k: string) { this.mq.keystroke(k); }
@@ -120,6 +125,21 @@ export class MathField {
   paste(text: string) {
     if (this.ev.paste?.(text)) return;
     this.write(textToLatex(stripTexDelimiters(text)));
+  }
+
+  /** Typing the letters e-u-l-e-r turns them into Euler's number. */
+  private correctEuler() {
+    const { cursor } = this.mq.__controller;
+    let node = cursor[MQ.L];
+    for (const ch of [...EULER].reverse()) {
+      if (node?.ctrlSeq !== ch) return;
+      node = node[MQ.L];
+    }
+    const q = this.quiet;
+    this.quiet = true;
+    for (const _ of EULER) this.key('Backspace');
+    this.quiet = q;
+    this.write(EULER_TEX);
   }
 
   private onCopy(e: ClipboardEvent, cut: boolean) {
@@ -152,7 +172,7 @@ export class MathField {
 /** Read-only typeset math. */
 export function staticMath(latex: string): HTMLElement {
   const el = document.createElement('span');
-  el.textContent = latex;
+  el.textContent = toField(latex);
   MQ.StaticMath(el);
   el.querySelector('textarea')?.setAttribute('tabindex', '-1');
   return el;

@@ -33,7 +33,7 @@ const FORWARD_TRIG = new Set(['sin', 'cos', 'tan', 'sec', 'csc', 'cot']);
 const INVERSE_TRIG = new Set(['arcsin', 'arccos', 'arctan']);
 
 /** `expand` inlines a user function call; `depends` says whether a named value varies with v. */
-export function derive(a: Ast, v: string, ctx: { expand: (a: Extract<Ast, { k: 'app' }>) => Ast; value: (n: string) => Ast | null; deg: boolean }): Ast | null {
+export function derive(a: Ast, v: string, ctx: { expand: (a: Extract<Ast, { k: 'app' }>) => Ast; value: (n: string) => Ast | null; deg: boolean; complex?: boolean; /** Differentiating with respect to a complex variable. */ holo?: boolean }): Ast | null {
   const d = (x: Ast): Ast => {
     switch (x.k) {
       case 'num': return num(0);
@@ -68,6 +68,13 @@ export function derive(a: Ast, v: string, ctx: { expand: (a: Extract<Ast, { k: '
         const u = x.args[0];
         if (x.f === 'log' && isZero(d(x.args[1]))) return bin('/', d(u), bin('*', u, fn('ln', x.args[1])));
         if (x.f === 'nthroot' && isZero(d(x.args[1]))) return bin('/', bin('*', x, d(u)), bin('*', x.args[1], u));
+        if (ctx.complex && ['abs', 'real', 'imag', 'conj', 'arg', 'sign'].includes(x.f)) {
+          const du = d(u);
+          if (isZero(du)) return num(0);
+          if (ctx.holo || x.f === 'sign') throw 0;
+          if (x.f === 'abs') return bin('/', fn('real', bin('*', fn('conj', u), du)), x);
+          return x.f === 'arg' ? fn('imag', bin('/', du, u)) : fn(x.f, du);
+        }
         const rule = RULES[x.f];
         if (!rule || x.args.length !== 1) { if (x.args.every((y) => isZero(d(y)))) return num(0); throw 0; }
         let out = bin('*', rule(u), d(u));

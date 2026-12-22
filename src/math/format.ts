@@ -24,6 +24,15 @@ export function numberLatex(v: number, digits = 10): string {
   const { m, e } = numberParts(v, digits);
   return e === undefined ? m : `${m}\\cdot10^{${e}}`;
 }
+/** 3 − 2i, leaving out a part that is only rounding noise next to the other. */
+export function formatComplex(z: { re: number; im: number }, digits = 10): string {
+  const { re, im } = z;
+  if (Number.isNaN(re) || Number.isNaN(im)) return 'undefined';
+  const noRe = Math.abs(re) < 1e-14 * Math.abs(im), noIm = Math.abs(im) <= 1e-14 * Math.abs(re);
+  if (noIm) return formatNumber(re, digits);
+  const size = formatNumber(Math.abs(im), digits), unit = size === '1' ? 'i' : size + 'i';
+  return noRe ? (im < 0 ? '−' : '') + unit : `${formatNumber(re, digits)} ${im < 0 ? '−' : '+'} ${unit}`;
+}
 export function formatValue(v: Value): string {
   const pt = (p: { x: number; y: number }) => `(${formatNumber(p.x, 6)}, ${formatNumber(p.y, 6)})`;
   const list = (items: string[], n: number) => `[${items.join(', ')}${n > items.length ? `, … ${n} items` : ''}]`;
@@ -31,6 +40,8 @@ export function formatValue(v: Value): string {
     case 'num': return formatNumber(v.v);
     case 'nums': return list(v.v.slice(0, 20).map((x: number) => formatNumber(x, 6)), v.v.length);
     case 'pts': return list(v.v.slice(0, 10).map(pt), v.v.length);
+    case 'cx': return formatComplex(v.v);
+    case 'cxs': return list(v.v.slice(0, 10).map((z: { re: number; im: number }) => formatComplex(z, 6)), v.v.length);
     case 'pt': return pt(v.v);
     case 'bool': return String(v.v);
     default: return '';

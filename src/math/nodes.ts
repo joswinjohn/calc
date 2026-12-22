@@ -2,7 +2,7 @@
  * LaTeX -> layout tree. This layer is deliberately tolerant: it describes what is on the page
  * rather than what it means, so partial selections such as "+1" still convert cleanly.
  */
-import { FUNCTIONS, GREEK } from './names';
+import { EULER, FUNCTIONS, GREEK } from './names';
 
 export type Row = Node[];
 export type Node =
@@ -138,8 +138,14 @@ export function parseLatex(latex: string): Row {
     }
     if (c === 'operatorname' || c === 'mathrm' || c === 'text') {
       if (toks[p] === '*') p++;
-      const name = rawArg();
+      const raw = rawArg(), name = raw === 'Re' ? 'real' : raw === 'Im' ? 'imag' : raw;
       if (FUNCTIONS.has(name)) out.push({ t: 'fn', v: name });
+      else for (const ch of name) out.push(/[a-zA-Z]/.test(ch) ? { t: 'id', v: ch } : { t: 'op', v: ch });
+      return;
+    }
+    if (c === 'mathbf') {
+      const name = rawArg();
+      if (name === 'e') out.push({ t: 'id', v: EULER });
       else for (const ch of name) out.push(/[a-zA-Z]/.test(ch) ? { t: 'id', v: ch } : { t: 'op', v: ch });
       return;
     }
@@ -147,7 +153,8 @@ export function parseLatex(latex: string): Row {
       out.push({ t: 'big', v: c });
       return;
     }
-    if (c in OPS) out.push({ t: 'op', v: OPS[c] });
+    if (c === 'Re' || c === 'Im') out.push({ t: 'fn', v: c === 'Re' ? 'real' : 'imag' });
+    else if (c in OPS) out.push({ t: 'op', v: OPS[c] });
     else if (FUNCTIONS.has(c)) out.push({ t: 'fn', v: c });
     else if (GREEK.has(c)) out.push({ t: 'id', v: c });
     else out.push({ t: 'op', v: c });

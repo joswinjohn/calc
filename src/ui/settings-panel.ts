@@ -4,8 +4,8 @@ import { h } from './dom';
 
 export function settingsPanel(s: Settings, graph: Graph, changed: () => void): HTMLElement {
   const box = h('div.settings');
-  const seg = <T,>(label: string, opts: [T, string][], get: () => T, set: (v: T) => void) => h('div.seg-row', {}, h('span', {}, label),
-    h('div.segmented', { role: 'group', 'aria-label': label }, ...opts.map(([v, t]) => h('button', { 'aria-pressed': String(get() === v), onclick: () => { set(v); changed(); draw(); } }, t))));
+  const seg = <T,>(label: string, opts: [T, string][], get: () => T, set: (v: T) => void, off = false) => h('div.seg-row', {}, h('span', {}, label),
+    h('div.segmented', { role: 'group', 'aria-label': label }, ...opts.map(([v, t]) => h('button', { disabled: off, 'aria-pressed': String(get() === v), onclick: () => { set(v); changed(); draw(); } }, t))));
   const check = (label: string, k: 'axes' | 'numbers' | 'minor') => h('label.check', {}, h('input', { type: 'checkbox', checked: s[k], onchange: (e: Event) => { s[k] = (e.target as HTMLInputElement).checked; changed(); } }), label);
   const draw = () => {
     const b = graph.box;
@@ -18,7 +18,9 @@ export function settingsPanel(s: Settings, graph: Graph, changed: () => void): H
     };
     const text = (label: string, k: 'xLabel' | 'yLabel') => h('label.field', {}, label, h('input', { value: s[k], placeholder: 'None', oninput: (e: Event) => { s[k] = (e.target as HTMLInputElement).value; changed(); } }));
     box.replaceChildren(
-      seg('Angles', [[false, 'Radians'], [true, 'Degrees']], () => s.degrees, (v) => (s.degrees = v)),
+      seg('Angles', [[false, 'Radians'], [true, 'Degrees']], () => s.degrees && !s.complex, (v) => (s.degrees = v), s.complex),
+      h('label.check', {}, h('input', { type: 'checkbox', checked: s.complex, onchange: (e: Event) => { s.complex = (e.target as HTMLInputElement).checked; changed(); draw(); } }),
+        h('span', {}, 'Complex mode', h('small', {}, 'Use i for √−1. Angles are in radians.'))),
       seg<Settings['grid']>('Grid', [['cartesian', 'Square'], ['polar', 'Polar'], ['none', 'Off']], () => s.grid, (v) => (s.grid = v)),
       h('div.checks', {}, check('Minor gridlines', 'minor'), check('Axes', 'axes'), check('Axis numbers', 'numbers')),
       range('x', 'x0', 'x1'), range('y', 'y0', 'y1'),

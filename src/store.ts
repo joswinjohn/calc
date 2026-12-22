@@ -1,5 +1,6 @@
 /** Document model, saving, sharing and undo. */
 import { COLOR_NAMES, type ColorName, type Column, type Doc, type ExprItem, type Item, type Settings, type TableItem, type View } from './engine/types';
+import { EULER_TEX } from './math/names';
 import { cleanLatex } from './ui/mathfield';
 
 let n = 0;
@@ -7,21 +8,28 @@ export const uid = () => Date.now().toString(36) + (n++).toString(36) + Math.ran
 
 export const newExpr = (latex = '', color: ColorName = 'red'): ExprItem => ({ id: uid(), type: 'expr', latex, color, hidden: false, line: 'solid', width: 2.5, opacity: 1, fill: true });
 export const newColumn = (latex: string, color: ColorName, cells: string[] = []): Column => ({ latex, cells, color, hidden: false, line: false });
-export const defaultSettings = (): Settings => ({ degrees: false, grid: 'cartesian', axes: true, numbers: true, minor: true, xLabel: '', yLabel: '' });
-export const blankDoc = (view: View): Doc => ({ title: '', items: [newExpr()], settings: defaultSettings(), view });
+export const defaultSettings = (): Settings => ({ degrees: false, complex: false, grid: 'cartesian', axes: true, numbers: true, minor: true, xLabel: '', yLabel: '' });
+export const blankDoc = (view: View): Doc => ({ v: DOC_VERSION, title: '', items: [newExpr()], settings: defaultSettings(), view });
+
+const DOC_VERSION = 2;
+/** Before version 2 a plain e was Euler's number and tau was 2pi. */
+export const upgradeLatex = (s: string) =>
+  s.replace(/\\(?:operatorname|mathrm|mathbf)\{[^}]*\}|_\{[^}]*\}|_.|(\\tau(?![a-zA-Z])|\\[a-zA-Z]+|e)(?!_)/g, (m, name) =>
+    name === 'e' ? EULER_TEX : name === '\\tau' ? '\\left(2\\pi\\right)' : m);
 
 /** Rebuild a document from untrusted JSON, keeping only what we recognise. */
 export function readDoc(raw: any, view: View): Doc {
+  const old = !(raw?.v >= 2), tex = (v: unknown) => { const s = cleanLatex(str(v)); return old ? upgradeLatex(s) : s; };
   const str = (v: unknown, d = '') => (typeof v === 'string' ? v : d);
   const num = (v: unknown, d: number, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d);
   const color = (v: unknown): ColorName => (COLOR_NAMES.includes(v as ColorName) ? (v as ColorName) : 'red');
   const items: Item[] = (Array.isArray(raw?.items) ? raw.items : []).slice(0, 500).map((i: any): Item => {
     const id = uid();
     if (i?.type === 'note') return { id, type: 'note', text: str(i.text) };
-    if (i?.type === 'table') return { id, type: 'table', cols: (Array.isArray(i.cols) ? i.cols : []).slice(0, 30).map((c: any) => ({ latex: cleanLatex(str(c?.latex)), cells: (Array.isArray(c?.cells) ? c.cells : []).slice(0, 2000).map((x: unknown) => cleanLatex(str(x))), color: color(c?.color), hidden: !!c?.hidden, line: !!c?.line })) } satisfies TableItem;
-    const trio = (o: any, k: string[]) => (o && typeof o === 'object' ? Object.fromEntries(k.map((p) => [p, str(o[p]).slice(0, 200)])) : undefined);
+    if (i?.type === 'table') return { id, type: 'table', cols: (Array.isArray(i.cols) ? i.cols : []).slice(0, 30).map((c: any) => ({ latex: tex(c?.latex), cells: (Array.isArray(c?.cells) ? c.cells : []).slice(0, 2000).map(tex), color: color(c?.color), hidden: !!c?.hidden, line: !!c?.line })) } satisfies TableItem;
+    const trio = (o: any, k: string[]) => (o && typeof o === 'object' ? Object.fromEntries(k.map((p) => [p, (k.length === 2 && k[1] === 'max' ? tex(o[p]) : str(o[p])).slice(0, 200)])) : undefined);
     return {
-      ...newExpr(cleanLatex(str(i?.latex)), color(i?.color)), id, hidden: !!i?.hidden,
+      ...newExpr(tex(i?.latex), color(i?.color)), id, hidden: !!i?.hidden,
       line: ['solid', 'dashed', 'dotted'].includes(i?.line) ? i.line : 'solid', width: num(i?.width, 2.5, 0.5, 20), opacity: num(i?.opacity, 1, 0, 1), fill: i?.fill !== false,
       slider: trio(i?.slider, ['min', 'max', 'step']) as ExprItem['slider'], domain: trio(i?.domain, ['min', 'max']) as ExprItem['domain'],
       label: str(i?.label) || undefined, showLabel: !!i?.showLabel, constant: trio(i?.constant, ['name', 'unit']) as ExprItem['constant'],
@@ -29,8 +37,8 @@ export function readDoc(raw: any, view: View): Doc {
   });
   const s = raw?.settings ?? {}, v = raw?.view ?? {}, d = defaultSettings();
   return {
-    title: str(raw?.title).slice(0, 200), items: items.length ? items : [newExpr()],
-    settings: { degrees: !!s.degrees, grid: ['cartesian', 'polar', 'none'].includes(s.grid) ? s.grid : d.grid, axes: s.axes !== false, numbers: s.numbers !== false, minor: s.minor !== false, xLabel: str(s.xLabel), yLabel: str(s.yLabel) },
+    v: DOC_VERSION, title: str(raw?.title).slice(0, 200), items: items.length ? items : [newExpr()],
+    settings: { degrees: !!s.degrees, complex: !!s.complex, grid: ['cartesian', 'polar', 'none'].includes(s.grid) ? s.grid : d.grid, axes: s.axes !== false, numbers: s.numbers !== false, minor: s.minor !== false, xLabel: str(s.xLabel), yLabel: str(s.yLabel) },
     view: { cx: num(v.cx, view.cx, -1e15, 1e15), cy: num(v.cy, view.cy, -1e15, 1e15), ux: num(v.ux, view.ux, 1e-13, 1e13), uy: num(v.uy, view.uy, 1e-13, 1e13) },
   };
 }

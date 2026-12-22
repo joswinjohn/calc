@@ -12,7 +12,7 @@ describe('copy as text', () => {
     ['\\left(\\frac{1}{2}\\right)^{2}', '(1/2)^2'],
     ['x^{n+1}y', 'x^(n+1)*y'],
     ['x^{2}y', 'x^2y'],
-    ['e^{-x^{2}}', 'e^(-x^2)'],
+    ['e^{-x^{2}}', 'e^(-x^2)'], ['\\mathbf{e}^{x}', 'euler^x'], ['2\\mathbf{e}x', '2euler*x'],
     ['2\\pi r', '2pi*r'],
     ['pi', 'p*i'],
     ['a\\sin\\left(x\\right)', 'a*sin(x)'],
@@ -54,7 +54,7 @@ describe('paste text', () => {
 
 describe('text survives a round trip', () => {
   it.each([
-    'sqrt(x+1)/2', '(1/2)x', '2x/3+1', '1/(x(x+1))', 'x^(n+1)*y', 'e^(-x^2)', '2pi*r', 'p*i', 'a*sin(x)', 'arcsin(x)',
+    'sqrt(x+1)/2', '(1/2)x', '2x/3+1', '1/(x(x+1))', 'x^(n+1)*y', 'e^(-x^2)', 'euler^(-x^2)', 'a*euler', '2pi*r', 'p*i', 'a*sin(x)', 'arcsin(x)',
     'log_2(8)', 'nthroot(x,3)', 'abs(x-1)', 'sum(n^2,n,1,10)', 'int(x^2,x,0,1)', 'd/dx x^2', 'y<=x_1', '{x>0:1,2}',
     '[1,2...10]', 'f(x)=1/f(x)', '(a/b)/c', 'a/(b/c)', 'sin(x)/cos(x)', '(x+1)(x-1)', 'x_1^2+x_2^2', '3*10^(-5)',
     'sqrt(1+sqrt(1+x))', 'L[1]', '-b/(2a)', '(-b+sqrt(b^2-4a*c))/(2a)', 'x!', "f'(x)", 'sin(x/2)*cos(x)',

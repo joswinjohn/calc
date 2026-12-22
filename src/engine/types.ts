@@ -20,11 +20,11 @@ export interface TableItem { id: string; type: 'table'; cols: Column[] }
 export type Item = ExprItem | NoteItem | TableItem;
 
 export interface Settings {
-  degrees: boolean; grid: 'cartesian' | 'polar' | 'none'; axes: boolean; numbers: boolean; minor: boolean;
+  degrees: boolean; complex: boolean; grid: 'cartesian' | 'polar' | 'none'; axes: boolean; numbers: boolean; minor: boolean;
   xLabel: string; yLabel: string;
 }
 export interface View { cx: number; cy: number; ux: number; uy: number }
-export interface Doc { title: string; items: Item[]; settings: Settings; view: View }
+export interface Doc { /** Format version; see readDoc. */ v: number; title: string; items: Item[]; settings: Settings; view: View }
 
 type Fn1 = (v: number) => number;
 type Fn2 = (x: number, y: number) => number;
@@ -37,7 +37,7 @@ export type Plot =
   | { k: 'param'; f: (t: number) => Pt; lo: number; hi: number }
   | { k: 'implicit'; f: Fn2 }
   | { k: 'region'; parts: { f: Fn2; strict: boolean }[] }
-  | { k: 'points'; pts: Pt[]; drag?: [DragAxis, DragAxis]; join?: boolean; color?: ColorName }
+  | { k: 'points'; pts: (Pt & { complex?: boolean })[]; /** Written as a+bi. */ complex?: boolean; drag?: [DragAxis, DragAxis]; join?: boolean; color?: ColorName }
   | { k: 'poly'; pts: Pt[] };
 
 export interface Fit { params: { name: string; value: number }[]; r2: number }
@@ -45,6 +45,8 @@ export interface Result {
   error?: string;
   /** Undefined names that could become sliders. */
   missing?: string[];
+  /** Turning on complex mode would make sense of this line. */
+  wantsComplex?: boolean;
   value?: Value;
   plots: Plot[];
   slider?: { name: string; value: number };

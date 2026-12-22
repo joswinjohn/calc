@@ -1,4 +1,4 @@
-import '@fontsource-variable/instrument-sans';
+import '@fontsource-variable/source-sans-3';
 import '@fontsource/stix-two-text/400.css';
 import '@fontsource/stix-two-text/400-italic.css';
 import '@edtr-io/mathquill/build/mathquill.css';
@@ -6,6 +6,8 @@ import './style.css';
 import { analyze } from './engine/analyze';
 import { COLOR_NAMES, type ColorName, type Doc, type ExprItem, type Item, type Plot, type Result } from './engine/types';
 import { Graph, type Palette } from './graph/graph';
+import { numberLatex } from './math/format';
+import type { Pt } from './math/runtime';
 import { parseLatex, idName } from './math/nodes';
 import { History, blankDoc, decodeDoc, encodeDoc, newColumn, newExpr, readDoc, saves, uid } from './store';
 import { constantsPanel } from './ui/constants-panel';
@@ -60,6 +62,7 @@ const graph = new Graph(canvas, {
   select: (id) => { if (id) { select(id); rows.find((r) => r.item.id === id)?.el.scrollIntoView({ block: 'nearest' }); } else { select(null); (document.activeElement as HTMLElement | null)?.blur(); } },
   dragPoint: movePoint,
   dragEnd: () => history.commit(),
+  savePoint,
 });
 const history = new History(() => JSON.stringify({ items: doc.items, settings: doc.settings, title: doc.title }), () => {
   (undoBtn as HTMLButtonElement).disabled = !history.canUndo;
@@ -70,6 +73,7 @@ const host: Host = {
   changed, select, remove, insertAfter, replace,
   move: (id, by) => rows[rows.findIndex((r) => r.item.id === id) + by]?.focus(by < 0 ? 'end' : 'start'),
   addSliders: (id, names) => { insertAfter(id, names.map((n) => newExpr(`${nameLatex(n)}=1`, nextColor()))); toast(names.length > 1 ? 'Sliders added' : 'Slider added'); },
+  enableComplex: () => { doc.settings.complex = true; changed(); toast('Complex mode is on. Change it in graph settings.'); },
   startDrag,
 };
 
@@ -95,6 +99,7 @@ function rebuild() {
 function refresh() {
   cancelAnimationFrame(pending);
   pending = 0;
+  document.body.classList.toggle('complex', doc.settings.complex);
   results = analyze(doc.items, doc.settings).results;
   rows.forEach((r, i) => { r.update(results.get(r.item.id), i); r.el.classList.toggle('selected', r.item.id === selected); });
   graph.setScene({ items: doc.items, results, settings: doc.settings, selected });
@@ -195,6 +200,18 @@ function startDrag(id: string, e: PointerEvent) {
   e.preventDefault();
 }
 
+/** Keep a point found on the graph as its own line, below the line it came from. */
+function savePoint(p: Pt) {
+  const x = numberLatex(p.x), y = numberLatex(p.y);
+  const item = newExpr(p.complex ? `${x}${y.startsWith('-') ? '' : '+'}${y}i` : `\\left(${x},${y}\\right)`, nextColor());
+  insertAfter(selected, [item]);
+  select(item.id);
+  if (document.body.classList.contains('collapsed')) return toast('Point added to the list');
+  const row = rows.find((r) => r.item.id === item.id)!;
+  row.focus('end');
+  row.el.scrollIntoView({ block: 'nearest' });
+}
+
 /** A dragged point writes back to its sliders or its own coordinates. */
 function movePoint(id: string, x: number, y: number) {
   const row = rows.find((r) => r.item.id === id);
@@ -211,7 +228,12 @@ function movePoint(id: string, x: number, y: number) {
     if (d === 'literal') lit[i] = String(Number(v.toFixed(digits)));
     else rows.find((r): r is ExprRow => r instanceof ExprRow && results.get(r.item.id)?.slider?.name === d.slider)?.setValue(v);
   });
-  if (lit[0] !== null || lit[1] !== null) {
+  if (plot.complex && (lit[0] !== null || lit[1] !== null)) {
+    const part = (i: number) => lit[i] ?? nameLatex((plot.drag![i] as { slider: string }).slider);
+    const im = part(1), head = /^[^=]*=/.exec(row.item.latex)?.[0] ?? '';
+    row.item.latex = `${head}${part(0)}${im.startsWith('-') ? '' : '+'}${im}i`;
+    row.field.latex = row.item.latex;
+  } else if (lit[0] !== null || lit[1] !== null) {
     const m = /^(.*?\\left\()([^,]*),([^,]*)(\\right\))$/.exec(row.item.latex) ?? /^(.*?\()([^,]*),([^,]*)(\))$/.exec(row.item.latex);
     if (m) { row.item.latex = `${m[1]}${lit[0] ?? m[2]},${lit[1] ?? m[3]}${m[4]}`; row.field.latex = row.item.latex; }
   }
@@ -303,7 +325,7 @@ function setTheme(t: string, keep = false) {
   if (keep) try { localStorage.setItem('calc:theme', t); } catch { /* private mode */ }
   const css = getComputedStyle(root), v = (n: string) => css.getPropertyValue(n).trim();
   const palette: Palette = {
-    paper: v('--paper'), minor: v('--grid-minor'), major: v('--grid-major'), axis: v('--axis'), text: v('--axis-text'), poi: v('--poi'), chip: v('--ink'), chipText: v('--panel'),
+    paper: v('--paper'), minor: v('--grid-minor'), major: v('--grid-major'), axis: v('--axis'), text: v('--axis-text'), poi: v('--poi'), chip: v('--raised'), chipText: v('--ink'), chipLine: v('--line'),
     curves: Object.fromEntries(COLOR_NAMES.map((c) => [c, v(`--curve-${c}`)])) as Record<ColorName, string>,
   };
   graph.setPalette(palette);
